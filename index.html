@@ -49,6 +49,11 @@
 
       <form id="authForm" class="space-y-4">
         <div>
+          <label for="gatePassword" class="block text-xs font-medium text-slate-300 mb-1.5">Access Passphrase</label>
+          <input type="password" id="gatePassword" autocomplete="current-password" required placeholder="Enter access passphrase"
+            class="w-full bg-obsidian border border-cyan-500/30 rounded-xl px-4 py-3 text-sm font-mono-cyber text-white placeholder-slate-600 focus:outline-none focus:border-cyan-400 transition" />
+        </div>
+        <div>
           <label for="geminiApiKey" class="block text-xs font-medium text-slate-300 mb-1.5">Gemini API Key (optional)</label>
           <input type="password" id="geminiApiKey" autocomplete="off" spellcheck="false" placeholder="AIza..."
             class="w-full bg-obsidian border border-cyan-500/30 rounded-xl px-4 py-3 text-sm font-mono-cyber text-white placeholder-slate-600 focus:outline-none focus:border-cyan-400 transition" />
@@ -59,7 +64,7 @@
             class="w-full bg-obsidian border border-cyan-500/30 rounded-xl px-4 py-3 text-sm font-mono-cyber text-white placeholder-slate-600 focus:outline-none focus:border-cyan-400 transition" />
         </div>
 
-        <div id="authError" class="hidden text-xs font-mono-cyber text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3 py-2"></div>
+        <div id="authError" role="alert" class="hidden text-xs font-mono-cyber text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3 py-2"></div>
         <button type="submit" id="authSubmitBtn"
           class="cyber-btn w-full py-3 rounded-xl text-obsidian font-cyber font-bold text-xs tracking-widest uppercase">
           Validate &amp; Connect
@@ -68,7 +73,7 @@
 
       <div id="authTerminal" class="hidden terminal-log rounded-xl p-3 space-y-1"></div>
       <p class="text-[11px] leading-relaxed text-slate-400">
-        This static site has no password-based access control. Enter one or both of your own provider keys; they are held in memory only and sent directly to that provider. Do not use keys you cannot safely use in a browser.
+        The passphrase gate is a client-side convenience, not secure access control. Enter one or both of your own provider keys; they are kept in this tab's session storage and sent directly to that provider. Do not use keys you cannot safely use in a browser.
       </p>
     </div>
   </div>
@@ -92,7 +97,7 @@
         </div>
 
         <div class="flex items-center gap-2">
-          <span class="flex items-center gap-2 font-mono-cyber text-[11px] px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
+          <span id="providerStatus" class="flex items-center gap-2 font-mono-cyber text-[11px] px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
             <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
             PROVIDER CONNECTED
           </span>
@@ -373,6 +378,7 @@
     </main>
   </div>
 
+  <script src="config.js"></script>
   <script src="legal-db.js"></script>
   <script src="app.js"></script>
 </body>

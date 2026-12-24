@@ -4,13 +4,43 @@ lucide.createIcons();
 const authGate = document.getElementById('authGate');
 const mainApp = document.getElementById('mainApp');
 const authForm = document.getElementById('authForm');
+const gatePassword = document.getElementById('gatePassword');
 const geminiKeyInput = document.getElementById('geminiApiKey');
 const openRouterKeyInput = document.getElementById('openRouterApiKey');
 const authError = document.getElementById('authError');
 const authSubmitBtn = document.getElementById('authSubmitBtn');
 const authTerminal = document.getElementById('authTerminal');
 const logoutBtn = document.getElementById('logoutBtn');
+const providerStatus = document.getElementById('providerStatus');
 const providerKeys = { gemini: '', openRouter: '' };
+const AUTH_STATE_KEY = 'vajra_authenticated';
+const GEMINI_KEY_STORAGE = 'vajra_gemini_key';
+const OPENROUTER_KEY_STORAGE = 'vajra_openrouter_key';
+
+function clearStoredSession() {
+  try {
+    sessionStorage.removeItem(AUTH_STATE_KEY);
+    sessionStorage.removeItem(GEMINI_KEY_STORAGE);
+    sessionStorage.removeItem(OPENROUTER_KEY_STORAGE);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readStoredSession() {
+  const expectedHash = window.VAJRA_CONFIG?.VAJRA_ACCESS_PASSWORD_SHA256;
+  if (!expectedHash || !/^[a-f\d]{64}$/i.test(expectedHash)) return false;
+  try {
+    if (sessionStorage.getItem(AUTH_STATE_KEY) !== expectedHash.toLowerCase()) return false;
+    providerKeys.gemini = sessionStorage.getItem(GEMINI_KEY_STORAGE) || '';
+    providerKeys.openRouter = sessionStorage.getItem(OPENROUTER_KEY_STORAGE) || '';
+    if (!providerKeys.gemini && !providerKeys.openRouter) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function showConnectedApp() {
   authGate.classList.add('hidden');
@@ -26,8 +56,32 @@ function showConnectionGate() {
   authForm.classList.remove('hidden');
   authTerminal.classList.add('hidden');
   authTerminal.replaceChildren();
+  gatePassword.value = '';
   geminiKeyInput.value = '';
   openRouterKeyInput.value = '';
+  providerStatus.textContent = 'DISCONNECTED';
+  if (!clearStoredSession()) {
+    authError.textContent = 'Could not clear this tab’s saved session. Close the tab to clear session storage.';
+    authError.classList.remove('hidden');
+  }
+}
+
+async function sha256Hex(value) {
+  if (!globalThis.crypto?.subtle) throw new Error('Secure browser crypto is unavailable. Open the site over HTTPS.');
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function verifyAccessPassphrase(passphrase) {
+  // This public client-side digest is a UX gate only, never real access control.
+  const expectedHash = window.VAJRA_CONFIG?.VAJRA_ACCESS_PASSWORD_SHA256;
+  if (!expectedHash || !/^[a-f\d]{64}$/i.test(expectedHash)) {
+    throw new Error('Access passphrase is not configured. Set VAJRA_ACCESS_PASSWORD_SHA256 in config.js.');
+  }
+  const actualHash = await sha256Hex(passphrase);
+  if (actualHash !== expectedHash.toLowerCase()) {
+    throw new Error('Incorrect access passphrase.');
+  }
 }
 
 async function validateGeminiKey(apiKey) {
@@ -51,13 +105,24 @@ authForm.addEventListener('submit', async (e) => {
   try {
     const geminiKey = geminiKeyInput.value.trim();
     const openRouterKey = openRouterKeyInput.value.trim();
+    await verifyAccessPassphrase(gatePassword.value);
     if (!geminiKey && !openRouterKey) {
       throw new Error('Enter a Gemini API key, an OpenRouter API key, or both.');
     }
     if (geminiKey) await validateGeminiKey(geminiKey);
     if (openRouterKey) await validateOpenRouterKey(openRouterKey);
+    try {
+      sessionStorage.removeItem(AUTH_STATE_KEY);
+      sessionStorage.setItem(GEMINI_KEY_STORAGE, geminiKey);
+      sessionStorage.setItem(OPENROUTER_KEY_STORAGE, openRouterKey);
+      sessionStorage.setItem(AUTH_STATE_KEY, window.VAJRA_CONFIG.VAJRA_ACCESS_PASSWORD_SHA256.toLowerCase());
+    } catch {
+      clearStoredSession();
+      throw new Error('This browser blocked session storage. Enable it for this site and try again.');
+    }
     providerKeys.gemini = geminiKey;
     providerKeys.openRouter = openRouterKey;
+    gatePassword.value = '';
     authError.classList.add('hidden');
     authForm.classList.add('hidden');
     authTerminal.classList.remove('hidden');
@@ -77,9 +142,15 @@ authForm.addEventListener('submit', async (e) => {
     geminiKeyInput.value = '';
     openRouterKeyInput.value = '';
     showConnectedApp();
+    providerStatus.textContent = geminiKey && openRouterKey
+      ? 'GEMINI + OPENROUTER'
+      : geminiKey ? 'GEMINI CONNECTED' : 'OPENROUTER CONNECTED';
   } catch (error) {
     authError.textContent = error.message;
     authError.classList.remove('hidden');
+    authForm.classList.remove('hidden');
+    authTerminal.classList.add('hidden');
+    authTerminal.replaceChildren();
   } finally {
     authSubmitBtn.disabled = false;
   }
@@ -88,6 +159,13 @@ authForm.addEventListener('submit', async (e) => {
 logoutBtn.addEventListener('click', () => {
   showConnectionGate();
 });
+
+if (readStoredSession()) {
+  showConnectedApp();
+  providerStatus.textContent = providerKeys.gemini && providerKeys.openRouter
+    ? 'GEMINI + OPENROUTER'
+    : providerKeys.gemini ? 'GEMINI CONNECTED' : 'OPENROUTER CONNECTED';
+}
 
 // --- FILE UPLOAD ---
 const dropZone = document.getElementById('dropZone');
@@ -241,9 +319,11 @@ Required JSON shape:
     scanStatusText.textContent = '[CLIENT] Running multimodal inspection...';
     logTerm('Connecting to configured AI provider...', 42);
     let audit;
+    let activeProvider = '';
     if (providerKeys.gemini) {
       try {
         audit = parseJsonSafe(await callGemini(systemPrompt, userPrompt, selectedFile.type, base64Data));
+        activeProvider = 'GEMINI';
       } catch (error) {
         logTerm(`Gemini request failed (${error.message}); trying OpenRouter...`, 50);
       }
@@ -259,6 +339,7 @@ Required JSON shape:
             selectedFile.type,
             base64Data
           ));
+          activeProvider = 'OPENROUTER';
           break;
         } catch (error) {
           logTerm(`${model} failed (${error.message}).`, 55 + index * 7);
@@ -266,6 +347,8 @@ Required JSON shape:
       }
     }
     if (!audit) throw new Error('No configured provider completed the audit. Check your API key and provider access.');
+    logTerm(`${activeProvider} returned the audit.`, 96);
+    providerStatus.textContent = `${activeProvider} ANSWERED`;
     logTerm('Audit complete. Rendering intelligence output...', 100);
     renderResults(audit, igUrl);
   } catch (err) {
