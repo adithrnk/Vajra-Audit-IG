@@ -41,3 +41,7 @@ function getLegalReferenceText() {
   const bnsList = LEGAL_DATABASE.bns_2023.map(b => `- ${b.section} (${b.title}): ${b.summary}`).join("\n");
   return `INSTAGRAM COMMUNITY STANDARDS:\n${igList}\n\nINFORMATION TECHNOLOGY ACT, 2000:\n${itList}\n\nBHARATIYA NYAYA SANHITA (BNS), 2023:\n${bnsList}`;
 }
+
+if (typeof module !== 'undefined') {
+  module.exports = { getLegalReferenceText };
+}
