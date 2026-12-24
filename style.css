@@ -1,4 +1,4 @@
-/* VAJRA AUDITING v4.4 — Cross-Device Responsive Cyber Intelligence UI */
+/* VAJRA AUDITING v4.5 — Cross-Device Responsive Cyber Intelligence UI */
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Orbitron:wght@600;700;800&display=swap');
 
 :root {
@@ -125,6 +125,17 @@ body.theme-red .radar-sweep {
   transition: border-color 0.4s ease, box-shadow 0.4s ease;
 }
 
+/* Completely suppress the typing terminal on the auth gate */
+#authTerminal {
+  display: none !important;
+  visibility: hidden !important;
+  height: 0 !important;
+  overflow: hidden !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+}
+
 /* =========================================================
    KEY-SHAPED ACCESS PASSPHRASE INPUT + BINARY ANIMATION
    ========================================================= */
@@ -136,10 +147,10 @@ body.theme-red .radar-sweep {
   transition: filter 0.3s ease;
 }
 .key-input-container.error-state {
-  filter: drop-shadow(0 0 18px rgba(255, 23, 68, 0.72));
+  filter: drop-shadow(0 0 18px rgba(255, 23, 68, 0.78));
 }
 .key-input-container.success-state {
-  filter: drop-shadow(0 0 18px rgba(0, 255, 136, 0.72));
+  filter: drop-shadow(0 0 18px rgba(0, 240, 255, 0.85));
 }
 
 .key-svg-layer {
@@ -160,7 +171,7 @@ body.theme-red .radar-sweep {
   stroke: #ff1744;
 }
 .key-input-container.success-state .key-outline {
-  stroke: #00ff88;
+  stroke: #00f0ff;
 }
 
 .key-clipped-content {
@@ -199,19 +210,20 @@ body.theme-red .radar-sweep {
   letter-spacing: 0.14em;
   text-transform: uppercase;
   opacity: 0;
-  transform: translateX(-22px);
+  transform: translate(-18px, -10px);
   transition: opacity 0.25s ease;
   text-shadow: 0 0 10px rgba(0, 0, 0, 0.95);
+  white-space: nowrap;
 }
 .key-status-overlay.show-error {
   opacity: 1;
   color: #ff6b81;
-  text-shadow: 0 0 14px #ff1744;
+  text-shadow: 0 0 14px #ff1744, 0 0 28px rgba(255, 23, 68, 0.7);
 }
 .key-status-overlay.show-success {
   opacity: 1;
-  color: #7dffb3;
-  text-shadow: 0 0 14px #00ff88;
+  color: #7df9ff;
+  text-shadow: 0 0 14px #00f0ff, 0 0 28px rgba(0, 240, 255, 0.8);
 }
 
 .key-passphrase-input {

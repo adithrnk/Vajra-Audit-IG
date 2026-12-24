@@ -91,7 +91,8 @@
         </button>
       </form>
 
-      <div id="authTerminal" class="hidden terminal-log rounded-xl p-3 space-y-1"></div>
+      <!-- Kept hidden purely as a DOM hook so app.js never throws null errors; visual log is disabled -->
+      <div id="authTerminal" class="hidden sr-only" aria-hidden="true"></div>
     </div>
   </div>
 
@@ -385,14 +386,16 @@
     </main>
   </div>
 
-  <!-- Key Binary Animation Controller (Works seamlessly alongside app.js) -->
+  <!-- Key Binary Animation Controller (Intercepts authTerminal & authError from app.js seamlessly) -->
   <script>
     (function () {
       const container = document.getElementById('keyInputContainer');
       const canvas = document.getElementById('keyBinaryCanvas');
       const statusOverlay = document.getElementById('keyStatusOverlay');
       const input = document.getElementById('gatePassword');
+      const authForm = document.getElementById('authForm');
       const authError = document.getElementById('authError');
+      const authTerminal = document.getElementById('authTerminal');
       const authGate = document.getElementById('authGate');
 
       if (!container || !canvas || !statusOverlay || !input) return;
@@ -400,6 +403,7 @@
       const ctx = canvas.getContext('2d');
       let animId = null;
       let isAnimating = false;
+      let currentMode = null;
 
       function resizeCanvas() {
         const rect = container.getBoundingClientRect();
@@ -408,9 +412,11 @@
       }
 
       window.triggerKeyBinaryAnimation = function (isSuccess, onComplete) {
+        if (isAnimating && currentMode === isSuccess) return;
         if (animId) cancelAnimationFrame(animId);
         resizeCanvas();
         isAnimating = true;
+        currentMode = isSuccess;
 
         const w = canvas.width;
         const h = canvas.height;
@@ -418,9 +424,10 @@
         const cols = Math.floor(w / fontSize);
         const drops = Array.from({ length: cols }, () => Math.random() * h);
 
-        const primary = isSuccess ? '#00ff88' : '#ff1744';
-        const bright = isSuccess ? '#a7ffcf' : '#ff8a9e';
-        const fadeBg = isSuccess ? 'rgba(0, 22, 11, 0.28)' : 'rgba(26, 2, 7, 0.28)';
+        // Neon Blue / Cyan for ACCESS GRANTED, Neon Red for ACCESS DENIED
+        const primary = isSuccess ? '#00f0ff' : '#ff1744';
+        const bright = isSuccess ? '#a8fbff' : '#ff8a9e';
+        const fadeBg = isSuccess ? 'rgba(0, 18, 28, 0.28)' : 'rgba(28, 2, 8, 0.28)';
 
         canvas.classList.add('active');
         input.classList.add('hidden-during-anim');
@@ -443,14 +450,15 @@
             const bit = Math.random() > 0.5 ? '1' : '0';
             ctx.fillStyle = Math.random() > 0.78 ? bright : primary;
             ctx.fillText(bit, i * fontSize, drops[i]);
-            drops[i] -= 2.4 + Math.random() * 2.4;
+            // Binary digits moving UPWARDS
+            drops[i] -= 2.6 + Math.random() * 2.5;
             if (drops[i] < 0) drops[i] = h + Math.random() * 18;
           }
 
           if (elapsed < duration) {
             animId = requestAnimationFrame(step);
           } else {
-            ctx.fillStyle = isSuccess ? 'rgba(0, 26, 13, 0.86)' : 'rgba(32, 0, 8, 0.86)';
+            ctx.fillStyle = isSuccess ? 'rgba(0, 20, 34, 0.88)' : 'rgba(34, 0, 10, 0.88)';
             ctx.fillRect(0, 0, w, h);
 
             statusOverlay.textContent = isSuccess ? 'ACCESS GRANTED' : 'ACCESS DENIED';
@@ -474,13 +482,37 @@
         container.classList.remove('error-state', 'success-state');
         input.classList.remove('hidden-during-anim');
         isAnimating = false;
+        currentMode = null;
       };
 
-      // Automatically react to app.js auth error updates
+      // Prevent app.js from visually hiding the key form when it starts authTerminal
+      if (authForm) {
+        const formObserver = new MutationObserver(() => {
+          if (authForm.classList.contains('hidden')) {
+            authForm.classList.remove('hidden');
+            // Password was accepted by app.js — play NEON BLUE upward binary + ACCESS GRANTED
+            window.triggerKeyBinaryAnimation(true);
+          }
+        });
+        formObserver.observe(authForm, { attributes: true, attributeFilter: ['class'] });
+      }
+
+      // Also catch authTerminal updates directly in case app.js writes to it without hiding authForm
+      if (authTerminal) {
+        const termObserver = new MutationObserver(() => {
+          const isTriggered = !authTerminal.classList.contains('hidden') || authTerminal.textContent.trim().length > 0;
+          if (isTriggered) {
+            window.triggerKeyBinaryAnimation(true);
+          }
+        });
+        termObserver.observe(authTerminal, { attributes: true, attributeFilter: ['class'], childList: true, characterData: true, subtree: true });
+      }
+
+      // Wrong password — play RED upward binary + ACCESS DENIED inside the key
       if (authError) {
         const errObserver = new MutationObserver(() => {
           const isVisible = !authError.classList.contains('hidden') && authError.textContent.trim().length > 0;
-          if (isVisible && !isAnimating) {
+          if (isVisible) {
             window.triggerKeyBinaryAnimation(false, () => {
               window.resetKeyBinaryUI();
             });
@@ -489,10 +521,10 @@
         errObserver.observe(authError, { attributes: true, attributeFilter: ['class'], childList: true, characterData: true, subtree: true });
       }
 
-      // Automatically react to app.js unlocking the gate
+      // Clean reset when gate closes or re-opens
       if (authGate) {
         const gateObserver = new MutationObserver(() => {
-          if (authGate.classList.contains('hidden') && !isAnimating) {
+          if (authGate.classList.contains('hidden')) {
             window.resetKeyBinaryUI();
           }
         });
