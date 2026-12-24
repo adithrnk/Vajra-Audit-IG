@@ -1,4 +1,4 @@
-// VAJRA AUDITING v4.1 — Cloudflare Worker Proxy, Clean Auth Gate & AI Failover Engine
+// VAJRA AUDITING v4.2 — Cloudflare Worker Proxy, Gemini-First Multimodal Engine
 lucide.createIcons();
 
 const authGate = document.getElementById('authGate');
@@ -257,15 +257,17 @@ function logTerm(msg, pct) {
   }
 }
 
+// Active Gemini multimodal model chain (aliases first to avoid deprecated fixed names)
 const GEMINI_MODEL_CHAIN = [
-  'gemini-2.5-flash',
-  'gemini-2.0-flash'
+  'gemini-flash-latest',
+  'gemini-3-flash-preview',
+  'gemini-2.5-flash-latest',
+  'gemini-2.5-flash-lite'
 ];
 
+// Minimal OpenRouter vision fallback only if Gemini fails completely
 const OPENROUTER_FALLBACK_CHAIN = [
-  'google/gemini-2.5-flash',
-  'google/gemini-2.0-flash-001',
-  'meta-llama/llama-3.2-11b-vision-instruct:free',
+  'openrouter/free',
   'qwen/qwen-2.5-vl-72b-instruct:free'
 ];
 
@@ -318,7 +320,7 @@ Required JSON shape:
     })}\nReturn the required JSON shape.`;
 
     scanStatusText.textContent = '[PROXY] Running multimodal inspection via Cloudflare Worker...';
-    logTerm(`Connecting to proxy: ${getProxyUrl()}`, 38);
+    logTerm(`Connecting to proxy: ${getProxyUrl()}`, 35);
 
     let audit;
     let activeProvider = '';
@@ -331,13 +333,13 @@ Required JSON shape:
         activeProvider = `GEMINI (${model})`;
         break;
       } catch (error) {
-        logTerm(`Gemini ${model} failed (${error.message}).`, 44 + index * 8);
+        logTerm(`Gemini ${model} failed (${error.message}).`, 40 + index * 8);
       }
     }
 
     // 2. Fallback: OpenRouter chain via Cloudflare Worker
     if (!audit) {
-      logTerm('Gemini unavailable; switching to OpenRouter failover...', 58);
+      logTerm('Gemini models unavailable; trying OpenRouter fallback...', 72);
       for (const [index, model] of OPENROUTER_FALLBACK_CHAIN.entries()) {
         scanStatusText.textContent = `[OPENROUTER ${index + 1}/${OPENROUTER_FALLBACK_CHAIN.length}] Trying ${model}...`;
         try {
@@ -351,7 +353,7 @@ Required JSON shape:
           activeProvider = `OPENROUTER (${model})`;
           break;
         } catch (error) {
-          logTerm(`${model} failed (${error.message}).`, 62 + index * 7);
+          logTerm(`${model} failed (${error.message}).`, 78 + index * 8);
         }
       }
     }
