@@ -1,4 +1,4 @@
-// VAJRA AUDITING v4.0 — Cloudflare Worker Proxy, Clean Auth Gate & AI Failover Engine
+// VAJRA AUDITING v4.1 — Cloudflare Worker Proxy, Clean Auth Gate & AI Failover Engine
 lucide.createIcons();
 
 const authGate = document.getElementById('authGate');
@@ -88,7 +88,6 @@ function showConnectionGate() {
 
 async function verifyAccessPassphrase(passphrase) {
   const expectedHash = await resolveExpectedHash();
-  // If no password is set in config.js, allow seamless open access instead of locking the app.
   if (!expectedHash) {
     return 'open-access';
   }
@@ -258,6 +257,18 @@ function logTerm(msg, pct) {
   }
 }
 
+const GEMINI_MODEL_CHAIN = [
+  'gemini-2.5-flash',
+  'gemini-2.0-flash'
+];
+
+const OPENROUTER_FALLBACK_CHAIN = [
+  'google/gemini-2.5-flash',
+  'google/gemini-2.0-flash-001',
+  'meta-llama/llama-3.2-11b-vision-instruct:free',
+  'qwen/qwen-2.5-vl-72b-instruct:free'
+];
+
 // --- CLIENT-SIDE AUDIT EXECUTION VIA CLOUDFLARE WORKER PROXY ---
 auditForm.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -307,21 +318,26 @@ Required JSON shape:
     })}\nReturn the required JSON shape.`;
 
     scanStatusText.textContent = '[PROXY] Running multimodal inspection via Cloudflare Worker...';
-    logTerm(`Connecting to proxy: ${getProxyUrl()}`, 42);
+    logTerm(`Connecting to proxy: ${getProxyUrl()}`, 38);
 
     let audit;
     let activeProvider = '';
 
-    // 1. Primary: Gemini via Cloudflare Worker
-    try {
-      audit = parseJsonSafe(await callGeminiViaProxy(systemPrompt, userPrompt, selectedFile.type, base64Data));
-      activeProvider = 'GEMINI (PROXY)';
-    } catch (error) {
-      logTerm(`Gemini proxy call failed (${error.message}); trying OpenRouter failover...`, 50);
+    // 1. Primary: Gemini model chain via Cloudflare Worker
+    for (const [index, model] of GEMINI_MODEL_CHAIN.entries()) {
+      scanStatusText.textContent = `[GEMINI ${index + 1}/${GEMINI_MODEL_CHAIN.length}] Trying ${model}...`;
+      try {
+        audit = parseJsonSafe(await callGeminiViaProxy(model, systemPrompt, userPrompt, selectedFile.type, base64Data));
+        activeProvider = `GEMINI (${model})`;
+        break;
+      } catch (error) {
+        logTerm(`Gemini ${model} failed (${error.message}).`, 44 + index * 8);
+      }
     }
 
     // 2. Fallback: OpenRouter chain via Cloudflare Worker
     if (!audit) {
+      logTerm('Gemini unavailable; switching to OpenRouter failover...', 58);
       for (const [index, model] of OPENROUTER_FALLBACK_CHAIN.entries()) {
         scanStatusText.textContent = `[OPENROUTER ${index + 1}/${OPENROUTER_FALLBACK_CHAIN.length}] Trying ${model}...`;
         try {
@@ -335,7 +351,7 @@ Required JSON shape:
           activeProvider = `OPENROUTER (${model})`;
           break;
         } catch (error) {
-          logTerm(`${model} failed (${error.message}).`, 55 + index * 7);
+          logTerm(`${model} failed (${error.message}).`, 62 + index * 7);
         }
       }
     }
@@ -359,23 +375,17 @@ Required JSON shape:
   }
 });
 
-const OPENROUTER_FALLBACK_CHAIN = [
-  'google/gemini-2.0-flash-001',
-  'meta-llama/llama-3.2-11b-vision-instruct:free',
-  'qwen/qwen-2.5-vl-72b-instruct:free'
-];
-
 function parseJsonSafe(text) {
   return JSON.parse(text.replace(/^```json\s*/i, '').replace(/\s*```$/, '').trim());
 }
 
-async function callGeminiViaProxy(systemPrompt, userPrompt, mimeType, base64Data) {
+async function callGeminiViaProxy(model, systemPrompt, userPrompt, mimeType, base64Data) {
   const response = await fetch(getProxyUrl(), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       'X-Provider': 'gemini',
-      'X-Target-Model': 'gemini-1.5-flash'
+      'X-Target-Model': model
     },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: systemPrompt }] },
@@ -391,7 +401,7 @@ async function callGeminiViaProxy(systemPrompt, userPrompt, mimeType, base64Data
   });
   if (!response.ok) {
     const errText = await response.text().catch(() => '');
-    throw new Error(`HTTP ${response.status} ${errText.slice(0, 120)}`);
+    throw new Error(`HTTP ${response.status} ${errText.slice(0, 140)}`);
   }
   const result = await response.json();
   const text = result.candidates?.[0]?.content?.parts?.[0]?.text;
@@ -425,7 +435,7 @@ async function callOpenRouterViaProxy(model, systemPrompt, userPrompt, mimeType,
   });
   if (!response.ok) {
     const errText = await response.text().catch(() => '');
-    throw new Error(`HTTP ${response.status} ${errText.slice(0, 120)}`);
+    throw new Error(`HTTP ${response.status} ${errText.slice(0, 140)}`);
   }
   const result = await response.json();
   const text = result.choices?.[0]?.message?.content;
