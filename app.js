@@ -5,8 +5,6 @@ const authGate = document.getElementById('authGate');
 const mainApp = document.getElementById('mainApp');
 const authForm = document.getElementById('authForm');
 const gatePassword = document.getElementById('gatePassword');
-const geminiKeyInput = document.getElementById('geminiApiKey');
-const openRouterKeyInput = document.getElementById('openRouterApiKey');
 const authError = document.getElementById('authError');
 const authSubmitBtn = document.getElementById('authSubmitBtn');
 const authTerminal = document.getElementById('authTerminal');
@@ -33,8 +31,8 @@ function readStoredSession() {
   if (!expectedHash || !/^[a-f\d]{64}$/i.test(expectedHash)) return false;
   try {
     if (sessionStorage.getItem(AUTH_STATE_KEY) !== expectedHash.toLowerCase()) return false;
-    providerKeys.gemini = sessionStorage.getItem(GEMINI_KEY_STORAGE) || '';
-    providerKeys.openRouter = sessionStorage.getItem(OPENROUTER_KEY_STORAGE) || '';
+    providerKeys.gemini = sessionStorage.getItem(GEMINI_KEY_STORAGE) || (window.VAJRA_CONFIG?.GEMINI_API_KEY || '').trim();
+    providerKeys.openRouter = sessionStorage.getItem(OPENROUTER_KEY_STORAGE) || (window.VAJRA_CONFIG?.OPENROUTER_API_KEY || '').trim();
     if (!providerKeys.gemini && !providerKeys.openRouter) return false;
     return true;
   } catch {
@@ -57,8 +55,6 @@ function showConnectionGate() {
   authTerminal.classList.add('hidden');
   authTerminal.replaceChildren();
   gatePassword.value = '';
-  geminiKeyInput.value = '';
-  openRouterKeyInput.value = '';
   providerStatus.textContent = 'DISCONNECTED';
   if (!clearStoredSession()) {
     authError.textContent = 'Could not clear this tab’s saved session. Close the tab to clear session storage.';
@@ -103,14 +99,17 @@ authForm.addEventListener('submit', async (e) => {
   authSubmitBtn.disabled = true;
   authError.classList.add('hidden');
   try {
-    const geminiKey = geminiKeyInput.value.trim();
-    const openRouterKey = openRouterKeyInput.value.trim();
     await verifyAccessPassphrase(gatePassword.value);
+
+    const geminiKey = (window.VAJRA_CONFIG?.GEMINI_API_KEY || '').trim();
+    const openRouterKey = (window.VAJRA_CONFIG?.OPENROUTER_API_KEY || '').trim();
+
     if (!geminiKey && !openRouterKey) {
-      throw new Error('Enter a Gemini API key, an OpenRouter API key, or both.');
+      throw new Error('Built-in API keys are not configured. Add GEMINI_API_KEY or OPENROUTER_API_KEY in config.js.');
     }
     if (geminiKey) await validateGeminiKey(geminiKey);
     if (openRouterKey) await validateOpenRouterKey(openRouterKey);
+
     try {
       sessionStorage.removeItem(AUTH_STATE_KEY);
       sessionStorage.setItem(GEMINI_KEY_STORAGE, geminiKey);
@@ -120,6 +119,7 @@ authForm.addEventListener('submit', async (e) => {
       clearStoredSession();
       throw new Error('This browser blocked session storage. Enable it for this site and try again.');
     }
+
     providerKeys.gemini = geminiKey;
     providerKeys.openRouter = openRouterKey;
     gatePassword.value = '';
@@ -128,7 +128,7 @@ authForm.addEventListener('submit', async (e) => {
     authTerminal.classList.remove('hidden');
 
     const lines = [
-      '[KEY] Provider credentials validated...',
+      '[KEY] Built-in provider credentials validated...',
       '[SYS] Loading policy matrix & BNS/IT Act DB... 35%',
       '[NET] Provider connection established... 78%',
       '[OK] Ready to run VAJRA AUDITING... 100%'
@@ -139,8 +139,7 @@ authForm.addEventListener('submit', async (e) => {
       authTerminal.appendChild(p);
       await new Promise(r => setTimeout(r, 380));
     }
-    geminiKeyInput.value = '';
-    openRouterKeyInput.value = '';
+
     showConnectedApp();
     providerStatus.textContent = geminiKey && openRouterKey
       ? 'GEMINI + OPENROUTER'
