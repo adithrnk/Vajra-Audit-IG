@@ -38,7 +38,7 @@
 
   <!-- Access Gate (Responsive & Centered on all screens) -->
   <div id="authGate" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-obsidian/95 backdrop-blur-xl overflow-y-auto">
-    <div class="cyber-panel rounded-2xl max-w-md w-full p-5 sm:p-7 space-y-4 sm:space-y-5 shadow-2xl my-auto">
+    <div class="cyber-panel rounded-2xl max-w-md w-full p-5 sm:p-7 space-y-5 shadow-2xl my-auto">
       <div class="flex items-center gap-3">
         <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-cyan-500/10 border border-cyan-400/40 flex items-center justify-center text-cyan-400 shrink-0">
           <i data-lucide="lock" class="w-5 h-5"></i>
@@ -49,11 +49,39 @@
         </div>
       </div>
 
-      <form id="authForm" class="space-y-3.5 sm:space-y-4">
+      <form id="authForm" class="space-y-4">
         <div>
-          <label for="gatePassword" class="block text-xs font-medium text-slate-300 mb-1.5">Access Passphrase</label>
-          <input type="password" id="gatePassword" autocomplete="current-password" placeholder="Enter access passphrase"
-            class="w-full bg-obsidian border border-cyan-500/30 rounded-xl px-3.5 py-2.5 sm:py-3 text-sm font-mono-cyber text-white placeholder-slate-600 focus:outline-none focus:border-cyan-400 transition" />
+          <label for="gatePassword" class="block text-xs font-medium text-slate-300 mb-2">Access Passphrase</label>
+
+          <!-- Key-Shaped Passphrase Input Container -->
+          <div class="key-input-container" id="keyInputContainer">
+            <!-- SVG ClipPath definition matching exact key silhouette -->
+            <svg width="0" height="0" class="absolute pointer-events-none" aria-hidden="true">
+              <defs>
+                <clipPath id="keyClipPath" clipPathUnits="objectBoundingBox">
+                  <path d="M 0.03,0.14 L 0.70,0.14 C 0.73,0.03 0.96,0.03 0.98,0.20 L 0.98,0.58 C 0.96,0.75 0.73,0.75 0.70,0.62 L 0.43,0.62 L 0.39,0.78 L 0.32,0.78 L 0.28,0.62 L 0.21,0.62 L 0.21,0.88 L 0.13,0.88 L 0.13,0.68 L 0.07,0.68 L 0.07,0.82 L 0.01,0.82 L 0.01,0.18 Z" />
+                </clipPath>
+              </defs>
+            </svg>
+
+            <!-- Visible Key Outline SVG -->
+            <svg class="key-svg-layer" viewBox="0 0 400 110" preserveAspectRatio="none" aria-hidden="true">
+              <path class="key-outline"
+                d="M 12,16 L 280,16 C 292,4 384,4 392,22 L 392,64 C 384,82 292,82 280,68 L 172,68 L 156,86 L 128,86 L 112,68 L 84,68 L 84,96 L 52,96 L 52,74 L 28,74 L 28,90 L 6,90 L 6,20 Z" />
+              <!-- Key bow slot on right side -->
+              <rect x="336" y="34" width="32" height="14" rx="7" fill="#04080e" stroke="rgba(0, 240, 255, 0.35)" stroke-width="1.5" />
+            </svg>
+
+            <!-- Clipped Binary Rain Animation & Status Overlay inside the Key -->
+            <div class="key-clipped-content">
+              <canvas id="keyBinaryCanvas"></canvas>
+              <div id="keyStatusOverlay" class="key-status-overlay"></div>
+            </div>
+
+            <!-- Actual Password Input sitting seamlessly inside the Key blade -->
+            <input type="password" id="gatePassword" autocomplete="current-password" placeholder="Enter access passphrase"
+              class="key-passphrase-input font-mono-cyber" />
+          </div>
         </div>
 
         <div id="authError" role="alert" class="hidden text-xs font-mono-cyber text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3 py-2"></div>
@@ -64,9 +92,6 @@
       </form>
 
       <div id="authTerminal" class="hidden terminal-log rounded-xl p-3 space-y-1"></div>
-      <p class="text-[11px] leading-relaxed text-slate-400">
-        Connected via Cloudflare Worker proxy (<code class="text-cyan-300">config.js</code>). Zero API keys are exposed in browser code.
-      </p>
     </div>
   </div>
 
@@ -359,6 +384,122 @@
       </div>
     </main>
   </div>
+
+  <!-- Key Binary Animation Controller (Works seamlessly alongside app.js) -->
+  <script>
+    (function () {
+      const container = document.getElementById('keyInputContainer');
+      const canvas = document.getElementById('keyBinaryCanvas');
+      const statusOverlay = document.getElementById('keyStatusOverlay');
+      const input = document.getElementById('gatePassword');
+      const authError = document.getElementById('authError');
+      const authGate = document.getElementById('authGate');
+
+      if (!container || !canvas || !statusOverlay || !input) return;
+
+      const ctx = canvas.getContext('2d');
+      let animId = null;
+      let isAnimating = false;
+
+      function resizeCanvas() {
+        const rect = container.getBoundingClientRect();
+        canvas.width = Math.max(1, Math.floor(rect.width));
+        canvas.height = Math.max(1, Math.floor(rect.height));
+      }
+
+      window.triggerKeyBinaryAnimation = function (isSuccess, onComplete) {
+        if (animId) cancelAnimationFrame(animId);
+        resizeCanvas();
+        isAnimating = true;
+
+        const w = canvas.width;
+        const h = canvas.height;
+        const fontSize = 11;
+        const cols = Math.floor(w / fontSize);
+        const drops = Array.from({ length: cols }, () => Math.random() * h);
+
+        const primary = isSuccess ? '#00ff88' : '#ff1744';
+        const bright = isSuccess ? '#a7ffcf' : '#ff8a9e';
+        const fadeBg = isSuccess ? 'rgba(0, 22, 11, 0.28)' : 'rgba(26, 2, 7, 0.28)';
+
+        canvas.classList.add('active');
+        input.classList.add('hidden-during-anim');
+        statusOverlay.className = 'key-status-overlay';
+        statusOverlay.textContent = '';
+
+        container.classList.remove('error-state', 'success-state');
+        container.classList.add(isSuccess ? 'success-state' : 'error-state');
+
+        const start = performance.now();
+        const duration = 2000;
+
+        function step(now) {
+          const elapsed = now - start;
+          ctx.fillStyle = fadeBg;
+          ctx.fillRect(0, 0, w, h);
+          ctx.font = `700 ${fontSize}px "JetBrains Mono", monospace`;
+
+          for (let i = 0; i < cols; i++) {
+            const bit = Math.random() > 0.5 ? '1' : '0';
+            ctx.fillStyle = Math.random() > 0.78 ? bright : primary;
+            ctx.fillText(bit, i * fontSize, drops[i]);
+            drops[i] -= 2.4 + Math.random() * 2.4;
+            if (drops[i] < 0) drops[i] = h + Math.random() * 18;
+          }
+
+          if (elapsed < duration) {
+            animId = requestAnimationFrame(step);
+          } else {
+            ctx.fillStyle = isSuccess ? 'rgba(0, 26, 13, 0.86)' : 'rgba(32, 0, 8, 0.86)';
+            ctx.fillRect(0, 0, w, h);
+
+            statusOverlay.textContent = isSuccess ? 'ACCESS GRANTED' : 'ACCESS DENIED';
+            statusOverlay.classList.add(isSuccess ? 'show-success' : 'show-error');
+            isAnimating = false;
+
+            if (typeof onComplete === 'function') {
+              setTimeout(onComplete, 850);
+            }
+          }
+        }
+
+        animId = requestAnimationFrame(step);
+      };
+
+      window.resetKeyBinaryUI = function () {
+        if (animId) cancelAnimationFrame(animId);
+        canvas.classList.remove('active');
+        statusOverlay.className = 'key-status-overlay';
+        statusOverlay.textContent = '';
+        container.classList.remove('error-state', 'success-state');
+        input.classList.remove('hidden-during-anim');
+        isAnimating = false;
+      };
+
+      // Automatically react to app.js auth error updates
+      if (authError) {
+        const errObserver = new MutationObserver(() => {
+          const isVisible = !authError.classList.contains('hidden') && authError.textContent.trim().length > 0;
+          if (isVisible && !isAnimating) {
+            window.triggerKeyBinaryAnimation(false, () => {
+              window.resetKeyBinaryUI();
+            });
+          }
+        });
+        errObserver.observe(authError, { attributes: true, attributeFilter: ['class'], childList: true, characterData: true, subtree: true });
+      }
+
+      // Automatically react to app.js unlocking the gate
+      if (authGate) {
+        const gateObserver = new MutationObserver(() => {
+          if (authGate.classList.contains('hidden') && !isAnimating) {
+            window.resetKeyBinaryUI();
+          }
+        });
+        gateObserver.observe(authGate, { attributes: true, attributeFilter: ['class'] });
+      }
+    })();
+  </script>
 
   <script src="config.js"></script>
   <script src="legal-db.js"></script>
