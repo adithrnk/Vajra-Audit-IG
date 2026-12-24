@@ -1,6 +1,6 @@
 window.VAJRA_CONFIG = {
   // Cloudflare Worker Serverless Proxy URL (no API keys exposed in frontend!)
-  API_PROXY_URL: 'https://api-proxy.adithrnk.workers.dev/',
+  API_PROXY_URL: 'https://api-proxy.adithrnk.workers.dev',
 
   // Option 1: Raw access passphrase (leave empty if using SHA-256 hash below)
   // NOTE: Set your desired passphrase here (or set VAJRA_ACCESS_PASSWORD_SHA256 instead)
