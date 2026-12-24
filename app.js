@@ -1,4 +1,4 @@
-// VAJRA AUDITING v3.0 — Core Security, Sequential AI Failover & Live Telemetry Engine
+// VAJRA AUDITING v4.0 — Cloudflare Worker Proxy, Clean Auth Gate & AI Failover Engine
 lucide.createIcons();
 
 const authGate = document.getElementById('authGate');
@@ -10,31 +10,56 @@ const authSubmitBtn = document.getElementById('authSubmitBtn');
 const authTerminal = document.getElementById('authTerminal');
 const logoutBtn = document.getElementById('logoutBtn');
 const providerStatus = document.getElementById('providerStatus');
-const providerKeys = { gemini: '', openRouter: '' };
+
 const AUTH_STATE_KEY = 'vajra_authenticated';
-const GEMINI_KEY_STORAGE = 'vajra_gemini_key';
-const OPENROUTER_KEY_STORAGE = 'vajra_openrouter_key';
+const DEFAULT_PROXY_URL = 'https://api-proxy.adithrnk.workers.dev/';
+
+function getProxyUrl() {
+  const cfg = window.VAJRA_CONFIG || {};
+  const raw = (cfg.API_PROXY_URL || DEFAULT_PROXY_URL).trim();
+  return raw.endsWith('/') ? raw : `${raw}/`;
+}
 
 function clearStoredSession() {
   try {
     sessionStorage.removeItem(AUTH_STATE_KEY);
-    sessionStorage.removeItem(GEMINI_KEY_STORAGE);
-    sessionStorage.removeItem(OPENROUTER_KEY_STORAGE);
     return true;
   } catch {
     return false;
   }
 }
 
+async function sha256Hex(value) {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error('Secure browser crypto is unavailable. Open the site over HTTPS.');
+  }
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function resolveExpectedHash() {
+  const cfg = window.VAJRA_CONFIG || {};
+  const configuredHash = (cfg.VAJRA_ACCESS_PASSWORD_SHA256 || '').trim().toLowerCase();
+  if (/^[a-f\d]{64}$/.test(configuredHash)) {
+    return configuredHash;
+  }
+  const rawPassword = (cfg.VAJRA_ACCESS_PASSWORD || '').trim();
+  if (rawPassword) {
+    return await sha256Hex(rawPassword);
+  }
+  return '';
+}
+
+function isAuthConfigured() {
+  const cfg = window.VAJRA_CONFIG || {};
+  const hasHash = /^[a-f\d]{64}$/i.test((cfg.VAJRA_ACCESS_PASSWORD_SHA256 || '').trim());
+  const hasRaw = Boolean((cfg.VAJRA_ACCESS_PASSWORD || '').trim());
+  return hasHash || hasRaw;
+}
+
 function readStoredSession() {
-  const expectedHash = window.VAJRA_CONFIG?.VAJRA_ACCESS_PASSWORD_SHA256;
-  if (!expectedHash || !/^[a-f\d]{64}$/i.test(expectedHash)) return false;
   try {
-    if (sessionStorage.getItem(AUTH_STATE_KEY) !== expectedHash.toLowerCase()) return false;
-    providerKeys.gemini = sessionStorage.getItem(GEMINI_KEY_STORAGE) || (window.VAJRA_CONFIG?.GEMINI_API_KEY || '').trim();
-    providerKeys.openRouter = sessionStorage.getItem(OPENROUTER_KEY_STORAGE) || (window.VAJRA_CONFIG?.OPENROUTER_API_KEY || '').trim();
-    if (!providerKeys.gemini && !providerKeys.openRouter) return false;
-    return true;
+    return Boolean(sessionStorage.getItem(AUTH_STATE_KEY));
   } catch {
     return false;
   }
@@ -43,12 +68,11 @@ function readStoredSession() {
 function showConnectedApp() {
   authGate.classList.add('hidden');
   mainApp.classList.remove('hidden');
+  providerStatus.textContent = 'PROXY CONNECTED';
   lucide.createIcons();
 }
 
 function showConnectionGate() {
-  providerKeys.gemini = '';
-  providerKeys.openRouter = '';
   mainApp.classList.add('hidden');
   authGate.classList.remove('hidden');
   authForm.classList.remove('hidden');
@@ -62,36 +86,17 @@ function showConnectionGate() {
   }
 }
 
-async function sha256Hex(value) {
-  if (!globalThis.crypto?.subtle) throw new Error('Secure browser crypto is unavailable. Open the site over HTTPS.');
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-}
-
 async function verifyAccessPassphrase(passphrase) {
-  // This public client-side digest is a UX gate only, never real access control.
-  const expectedHash = window.VAJRA_CONFIG?.VAJRA_ACCESS_PASSWORD_SHA256;
-  if (!expectedHash || !/^[a-f\d]{64}$/i.test(expectedHash)) {
-    throw new Error('Access passphrase is not configured. Set VAJRA_ACCESS_PASSWORD_SHA256 in config.js.');
+  const expectedHash = await resolveExpectedHash();
+  // If no password is set in config.js, allow seamless open access instead of locking the app.
+  if (!expectedHash) {
+    return 'open-access';
   }
-  const actualHash = await sha256Hex(passphrase);
-  if (actualHash !== expectedHash.toLowerCase()) {
+  const actualHash = await sha256Hex(passphrase.trim());
+  if (actualHash !== expectedHash) {
     throw new Error('Incorrect access passphrase.');
   }
-}
-
-async function validateGeminiKey(apiKey) {
-  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash', {
-    headers: { 'x-goog-api-key': apiKey }
-  });
-  if (!response.ok) throw new Error(`Gemini rejected the key (HTTP ${response.status}).`);
-}
-
-async function validateOpenRouterKey(apiKey) {
-  const response = await fetch('https://openrouter.ai/api/v1/auth/key', {
-    headers: { Authorization: `Bearer ${apiKey}` }
-  });
-  if (!response.ok) throw new Error(`OpenRouter rejected the key (HTTP ${response.status}).`);
+  return expectedHash;
 }
 
 authForm.addEventListener('submit', async (e) => {
@@ -99,51 +104,39 @@ authForm.addEventListener('submit', async (e) => {
   authSubmitBtn.disabled = true;
   authError.classList.add('hidden');
   try {
-    await verifyAccessPassphrase(gatePassword.value);
-
-    const geminiKey = (window.VAJRA_CONFIG?.GEMINI_API_KEY || '').trim();
-    const openRouterKey = (window.VAJRA_CONFIG?.OPENROUTER_API_KEY || '').trim();
-
-    if (!geminiKey && !openRouterKey) {
-      throw new Error('Built-in API keys are not configured. Add GEMINI_API_KEY or OPENROUTER_API_KEY in config.js.');
+    const proxyUrl = getProxyUrl();
+    if (!proxyUrl || !proxyUrl.startsWith('https://')) {
+      throw new Error('Valid HTTPS API_PROXY_URL is required in config.js.');
     }
-    if (geminiKey) await validateGeminiKey(geminiKey);
-    if (openRouterKey) await validateOpenRouterKey(openRouterKey);
+
+    const verifiedToken = await verifyAccessPassphrase(gatePassword.value);
 
     try {
-      sessionStorage.removeItem(AUTH_STATE_KEY);
-      sessionStorage.setItem(GEMINI_KEY_STORAGE, geminiKey);
-      sessionStorage.setItem(OPENROUTER_KEY_STORAGE, openRouterKey);
-      sessionStorage.setItem(AUTH_STATE_KEY, window.VAJRA_CONFIG.VAJRA_ACCESS_PASSWORD_SHA256.toLowerCase());
+      sessionStorage.setItem(AUTH_STATE_KEY, verifiedToken);
     } catch {
       clearStoredSession();
       throw new Error('This browser blocked session storage. Enable it for this site and try again.');
     }
 
-    providerKeys.gemini = geminiKey;
-    providerKeys.openRouter = openRouterKey;
     gatePassword.value = '';
     authError.classList.add('hidden');
     authForm.classList.add('hidden');
     authTerminal.classList.remove('hidden');
 
     const lines = [
-      '[KEY] Built-in provider credentials validated...',
-      '[SYS] Loading policy matrix & BNS/IT Act DB... 35%',
-      '[NET] Provider connection established... 78%',
+      `[NET] Proxy endpoint locked: ${proxyUrl}`,
+      '[SYS] Loading policy matrix & BNS/IT Act DB... 40%',
+      '[SEC] Zero client-side API keys exposed... 80%',
       '[OK] Ready to run VAJRA AUDITING... 100%'
     ];
     for (const line of lines) {
       const p = document.createElement('div');
       p.textContent = line;
       authTerminal.appendChild(p);
-      await new Promise(r => setTimeout(r, 380));
+      await new Promise(r => setTimeout(r, 280));
     }
 
     showConnectedApp();
-    providerStatus.textContent = geminiKey && openRouterKey
-      ? 'GEMINI + OPENROUTER'
-      : geminiKey ? 'GEMINI CONNECTED' : 'OPENROUTER CONNECTED';
   } catch (error) {
     authError.textContent = error.message;
     authError.classList.remove('hidden');
@@ -159,11 +152,9 @@ logoutBtn.addEventListener('click', () => {
   showConnectionGate();
 });
 
-if (readStoredSession()) {
+// Auto-enter if already authenticated this session OR if no password is configured
+if (readStoredSession() || !isAuthConfigured()) {
   showConnectedApp();
-  providerStatus.textContent = providerKeys.gemini && providerKeys.openRouter
-    ? 'GEMINI + OPENROUTER'
-    : providerKeys.gemini ? 'GEMINI CONNECTED' : 'OPENROUTER CONNECTED';
 }
 
 // --- FILE UPLOAD ---
@@ -267,7 +258,7 @@ function logTerm(msg, pct) {
   }
 }
 
-// --- CLIENT-SIDE AUDIT EXECUTION ---
+// --- CLIENT-SIDE AUDIT EXECUTION VIA CLOUDFLARE WORKER PROXY ---
 auditForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!selectedFile) { alert('Please upload evidence first.'); return; }
@@ -276,7 +267,6 @@ auditForm.addEventListener('submit', async (e) => {
   const igHandle = document.getElementById('igHandle').value.trim();
   const extraContext = document.getElementById('extraContext').value.trim();
 
-  // Reset theme
   document.body.classList.remove('theme-red', 'theme-amber', 'theme-blue');
   scoreboardPanel.classList.remove('red-alert-blink');
   scanBox.classList.remove('red-alert-blink');
@@ -315,39 +305,47 @@ Required JSON shape:
       account_handle: igHandle || 'N/A',
       reporter_context: extraContext || 'None'
     })}\nReturn the required JSON shape.`;
-    scanStatusText.textContent = '[CLIENT] Running multimodal inspection...';
-    logTerm('Connecting to configured AI provider...', 42);
+
+    scanStatusText.textContent = '[PROXY] Running multimodal inspection via Cloudflare Worker...';
+    logTerm(`Connecting to proxy: ${getProxyUrl()}`, 42);
+
     let audit;
     let activeProvider = '';
-    if (providerKeys.gemini) {
-      try {
-        audit = parseJsonSafe(await callGemini(systemPrompt, userPrompt, selectedFile.type, base64Data));
-        activeProvider = 'GEMINI';
-      } catch (error) {
-        logTerm(`Gemini request failed (${error.message}); trying OpenRouter...`, 50);
-      }
+
+    // 1. Primary: Gemini via Cloudflare Worker
+    try {
+      audit = parseJsonSafe(await callGeminiViaProxy(systemPrompt, userPrompt, selectedFile.type, base64Data));
+      activeProvider = 'GEMINI (PROXY)';
+    } catch (error) {
+      logTerm(`Gemini proxy call failed (${error.message}); trying OpenRouter failover...`, 50);
     }
-    if (!audit && providerKeys.openRouter) {
+
+    // 2. Fallback: OpenRouter chain via Cloudflare Worker
+    if (!audit) {
       for (const [index, model] of OPENROUTER_FALLBACK_CHAIN.entries()) {
-        scanStatusText.textContent = `[OPENROUTER ${index + 1}/${OPENROUTER_FALLBACK_CHAIN.length}] Trying model...`;
+        scanStatusText.textContent = `[OPENROUTER ${index + 1}/${OPENROUTER_FALLBACK_CHAIN.length}] Trying ${model}...`;
         try {
-          audit = parseJsonSafe(await callOpenRouterModel(
+          audit = parseJsonSafe(await callOpenRouterViaProxy(
             model,
             systemPrompt,
             userPrompt,
             selectedFile.type,
             base64Data
           ));
-          activeProvider = 'OPENROUTER';
+          activeProvider = `OPENROUTER (${model})`;
           break;
         } catch (error) {
           logTerm(`${model} failed (${error.message}).`, 55 + index * 7);
         }
       }
     }
-    if (!audit) throw new Error('No configured provider completed the audit. Check your API key and provider access.');
+
+    if (!audit) {
+      throw new Error('No provider completed the audit via proxy. Verify GEMINI_API_KEY / OPENROUTER_API_KEY secrets in Cloudflare Worker.');
+    }
+
     logTerm(`${activeProvider} returned the audit.`, 96);
-    providerStatus.textContent = `${activeProvider} ANSWERED`;
+    providerStatus.textContent = `${activeProvider.split(' ')[0]} ANSWERED`;
     logTerm('Audit complete. Rendering intelligence output...', 100);
     renderResults(audit, igUrl);
   } catch (err) {
@@ -373,48 +371,49 @@ function parseJsonSafe(text) {
   return JSON.parse(text.replace(/^```json\s*/i, '').replace(/\s*```$/, '').trim());
 }
 
-async function callGemini(systemPrompt, userPrompt, mimeType, base64Data) {
-  const response = await fetch(
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': providerKeys.gemini
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{
-          role: 'user',
-          parts: [
-            { text: userPrompt },
-            { inlineData: { mimeType, data: base64Data } }
-          ]
-        }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0.15 }
-      })
-    }
-  );
-  if (!response.ok) throw new Error(`Gemini HTTP ${response.status}`);
+async function callGeminiViaProxy(systemPrompt, userPrompt, mimeType, base64Data) {
+  const response = await fetch(getProxyUrl(), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Provider': 'gemini',
+      'X-Target-Model': 'gemini-2.5-flash'
+    },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemPrompt }] },
+      contents: [{
+        role: 'user',
+        parts: [
+          { text: userPrompt },
+          { inlineData: { mimeType, data: base64Data } }
+        ]
+      }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.15 }
+    })
+  });
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    throw new Error(`HTTP ${response.status} ${errText.slice(0, 120)}`);
+  }
   const result = await response.json();
   const text = result.candidates?.[0]?.content?.parts?.[0]?.text;
   if (typeof text !== 'string' || !text) throw new Error('Gemini returned an empty response.');
   return text;
 }
 
-async function callOpenRouterModel(model, systemPrompt, userPrompt, mimeType, base64Data) {
+async function callOpenRouterViaProxy(model, systemPrompt, userPrompt, mimeType, base64Data) {
   const content = [{ type: 'text', text: userPrompt }];
   if (mimeType.startsWith('image/')) {
     content.push({ type: 'image_url', image_url: { url: `data:${mimeType};base64,${base64Data}` } });
   } else {
     content.push({ type: 'text', text: `[Evidence is a ${mimeType} video. Analyze evidence and context.]` });
   }
-  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+  const response = await fetch(getProxyUrl(), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${providerKeys.openRouter}`,
-      'X-Title': 'Vajra Auditing'
+      'X-Provider': 'openrouter',
+      'X-Target-Model': model
     },
     body: JSON.stringify({
       model,
@@ -426,14 +425,16 @@ async function callOpenRouterModel(model, systemPrompt, userPrompt, mimeType, ba
       ]
     })
   });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    throw new Error(`HTTP ${response.status} ${errText.slice(0, 120)}`);
+  }
   const result = await response.json();
   const text = result.choices?.[0]?.message?.content;
   if (typeof text !== 'string' || !text) throw new Error('OpenRouter returned an empty response.');
   return text;
 }
 
-// --- RENDER RESULTS & DYNAMIC THEME (RED ALERT / AMBER / BLUE) ---
 function renderResults(audit, igUrl) {
   loadingState.classList.add('hidden');
   resultsContainer.classList.remove('hidden');
@@ -455,7 +456,6 @@ function renderResults(audit, igUrl) {
   const verdictBadge = document.getElementById('verdictBadge');
   verdictBadge.textContent = audit.verdict_label || 'ANALYZED';
 
-  // Apply requested Theme Logic: >= 90% => NEON RED ALERT BLINK; 45-89% => AMBER/YELLOW; <45% => BLUE
   resultTerminal.className = 'terminal-log rounded-xl p-3.5 text-[11px]';
   if (actionProb >= 90) {
     document.body.classList.add('theme-red');
@@ -473,7 +473,6 @@ function renderResults(audit, igUrl) {
     verdictBadge.className = 'text-[11px] font-mono-cyber font-bold px-3 py-1 rounded-full border bg-cyan-500/20 text-cyan-300 border-cyan-500/50';
   }
 
-  // Render analysis code log lines
   const logs = Array.isArray(audit.analysis_log) && audit.analysis_log.length
     ? audit.analysis_log.slice(0, 10)
     : [`ACTION_PROBABILITY=${actionProb}%`, `REJECTION_RISK=${rejectRisk}%`, `STATUS=VERIFIED`];

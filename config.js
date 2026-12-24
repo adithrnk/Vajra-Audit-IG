@@ -1,8 +1,11 @@
 window.VAJRA_CONFIG = {
-  // SHA-256 digest of your access passphrase (generate locally and paste here)
-  VAJRA_ACCESS_PASSWORD_SHA256: '',
+  // Cloudflare Worker Serverless Proxy URL (no API keys exposed in frontend!)
+  API_PROXY_URL: 'https://api-proxy.adithrnk.workers.dev/',
 
-  // Built-in AI Provider API Keys (configure here for zero-prompt auto-connect)
-  GEMINI_API_KEY: '',
-  OPENROUTER_API_KEY: ''
+  // Option 1: Raw access passphrase (leave empty if using SHA-256 hash below)
+  // NOTE: Set your desired passphrase here (or set VAJRA_ACCESS_PASSWORD_SHA256 instead)
+  VAJRA_ACCESS_PASSWORD: '',
+
+  // Option 2: SHA-256 digest of your access passphrase (64-char lowercase hex)
+  VAJRA_ACCESS_PASSWORD_SHA256: ''
 };

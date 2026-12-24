@@ -1,4 +1,4 @@
-/* VAJRA AUDITING v3.0 — Cyber Intelligence & High-Security UI */
+/* VAJRA AUDITING v4.0 — Cyber Intelligence & High-Security UI */
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Orbitron:wght@600;700;800&display=swap');
 
 :root {
@@ -21,7 +21,6 @@ body {
   transition: background-color 0.5s ease;
 }
 
-/* Dynamic Theme States based on Audit Score */
 body.theme-red {
   --border-active: rgba(255, 23, 68, 0.75);
   background-color: #140307;
@@ -36,12 +35,10 @@ body.theme-blue {
 .font-cyber { font-family: 'Orbitron', sans-serif; }
 .font-mono-cyber { font-family: 'JetBrains Mono', monospace; }
 
-/* Scrollbar */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: #05080f; }
 ::-webkit-scrollbar-thumb { background: rgba(0, 240, 255, 0.3); border-radius: 9999px; }
 
-/* Animated Cyber Grid & Radar Background */
 .cyber-bg {
   position: fixed;
   inset: 0;
@@ -96,7 +93,6 @@ body.theme-red .radar-sweep {
 }
 @keyframes radarSpin { to { transform: rotate(360deg); } }
 
-/* Glassmorphism Cyber Panel */
 .cyber-panel {
   background: var(--panel-bg);
   backdrop-filter: blur(14px);
@@ -107,7 +103,6 @@ body.theme-red .radar-sweep {
   transition: border-color 0.4s ease, box-shadow 0.4s ease;
 }
 
-/* Red Alert Blinking Frame (Triggered when >= 90-100% action likelihood) */
 .red-alert-blink {
   animation: alertBlink 0.9s infinite alternate;
   border-color: #ff1744 !important;
@@ -117,7 +112,6 @@ body.theme-red .radar-sweep {
   100% { box-shadow: 0 0 34px rgba(255, 23, 68, 0.95), inset 0 0 18px rgba(255, 23, 68, 0.55); }
 }
 
-/* Media Scanning Overlay */
 .scan-container {
   position: relative;
   overflow: hidden;
@@ -169,7 +163,6 @@ body.theme-red .scan-line {
   text-shadow: 0 0 8px rgba(0, 240, 255, 0.85);
 }
 
-/* Live Code Terminal Bar */
 .terminal-log {
   background: #03050a;
   border: 1px solid rgba(0, 240, 255, 0.28);
@@ -197,7 +190,6 @@ body.theme-red .scan-line {
   color: #38bdf8;
 }
 
-/* Loader */
 .loader-ring {
   width: 56px;
   height: 56px;
